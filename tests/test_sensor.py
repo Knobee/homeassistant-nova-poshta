@@ -260,8 +260,12 @@ async def test_failed_update_keeps_last_known_parcels(
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
+    answered = hass.states.get("sensor.dmytro_last_update").state
+    assert answered not in ("unknown", "unavailable")
     mock_api.get_data.side_effect = UpdateFailed("Server disconnected")
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=6))
     await hass.async_block_till_done()
 
     assert hass.states.get("sensor.dmytro_delivered_parcels_in_odesa_5").state == "2"
+    # ...and the time of the last answer doesn't move
+    assert hass.states.get("sensor.dmytro_last_update").state == answered

@@ -17,6 +17,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.httpx_client import get_async_client
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 
 from .const import (
     API_KEY,
@@ -56,6 +57,8 @@ class NovaPoshtaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         empty means track all of them.
         """
         self.settlements = dict(settlements or {})
+        # When Nova Poshta last answered
+        self.last_success: datetime | None = None
         # {(direction, number): status code} as of the last update, None before it.
         # Kept in storage too, so that a change during a restart isn't missed.
         self._statuses: dict[tuple[str, str], str] | None = None
@@ -198,6 +201,7 @@ class NovaPoshtaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         }
         if self.english:
             await self._learn_latin_names(x for _, x in active)
+        self.last_success = dt_util.utcnow()
         return data
 
     async def _get_latin_name(self, ref: str) -> str | None:
