@@ -24,6 +24,7 @@ from .const import (
     HTTP_TIMEOUT,
     IN_TRANSIT_STATUS_CODES,
     UPDATE_INTERVAL,
+    WAITING_STATUS_CODES,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -115,14 +116,46 @@ class NovaPoshtaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except ConnectionError as http_error:
             raise UpdateFailed(str(http_error)) from http_error
 
+    async def _get_sent_data(self) -> list[dict]:
+        """Get the parcels sent from the account's phone number.
+
+        They only add to the incoming ones, so a failure here is an empty list
+        rather than a failed update.
+        """
+        try:
+            today = date.today()
+            # The client has no method for this call yet, hence the plain send
+            response = await self._send(
+                lambda: self._client.send(
+                    "InternetDocument",
+                    "getOutgoingDocumentsByPhone",
+                    {
+                        "DateFrom": f"{(today - timedelta(days=180)).strftime('%d.%m.%Y')} 00:00:00",
+                        "DateTo": f"{(today + timedelta(days=1)).strftime('%d.%m.%Y')} 00:00:00",
+                        "Limit": "100",
+                    },
+                )
+            )
+            return response["data"][0]["result"]
+        except (ConnectionError, InvalidAuth, LookupError, TypeError) as error:
+            _LOGGER.debug("Sent parcels are unavailable: %s", error)
+            return []
+
     async def _async_update_data(self) -> dict[str, Any]:
         """Get new sensor data for Nova Poshta component."""
-        return await self._get_data()
+        data = await self._get_data()
+        data["sent"] = await self._get_sent_data()
+        return data
 
     @property
     def parcels(self) -> list[dict]:
         """Retrieve parcels data from the response."""
         return self.data["data"][0]["result"]
+
+    @property
+    def sent_parcels(self) -> list[dict]:
+        """Retrieve the parcels sent from the account's phone number."""
+        return self.data.get("sent", [])
 
     @property
     def incoming_in_transit(self) -> list[dict]:
@@ -138,6 +171,19 @@ class NovaPoshtaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 or x["SettlmentAddressData"]["RecipientSettlementRef"]
                 in self.settlements
             )
+        ]
+
+    @property
+    def sent_not_received(self) -> list[dict]:
+        """Retrieve sent parcels the recipient doesn't have yet.
+
+        That includes the ones waiting at the recipient's warehouse: for the
+        sender a parcel isn't done until it's picked up.
+        """
+        return [
+            x
+            for x in self._live(self.sent_parcels)
+            if x["TrackingStatusCode"] in IN_TRANSIT_STATUS_CODES | WAITING_STATUS_CODES
         ]
 
     @staticmethod

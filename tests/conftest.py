@@ -25,12 +25,16 @@ def mock_api():
             parcel("2", ODESA, "5"),
             parcel("3", ODESA, "5"),
         ],
+        sent=[],
     )
     with (
         patch(f"{COORDINATOR}.async_validate_input", return_value=None),
         patch(
             f"{COORDINATOR}._get_data", side_effect=lambda: response(api.parcels)
         ) as api.get_data,
+        patch(
+            f"{COORDINATOR}._get_sent_data", side_effect=lambda: list(api.sent)
+        ) as api.get_sent_data,
         patch(
             f"{COORDINATOR}.async_search_settlements",
             return_value=[

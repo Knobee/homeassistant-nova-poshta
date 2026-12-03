@@ -112,6 +112,15 @@ async def test_search_settlements_in_latin(hass: HomeAssistant) -> None:
     assert await coordinator.async_search_settlements("Kyiv") == []
 
 
+async def test_sent_parcels_failure_is_empty(hass: HomeAssistant) -> None:
+    """The incoming parcels don't depend on the sent ones."""
+    coordinator = NovaPoshtaCoordinator({API_KEY: "test-key"}, hass)
+    coordinator._client = MagicMock()
+    coordinator._client.send = AsyncMock(side_effect=APIRequestError("No access"))
+
+    assert await coordinator._get_sent_data() == []
+
+
 async def test_superseded_parcel_not_in_transit(hass: HomeAssistant) -> None:
     """A redirected parcel counts once, as its live waybill."""
     coordinator = _coordinator(

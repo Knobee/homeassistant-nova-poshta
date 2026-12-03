@@ -20,5 +20,7 @@ CONF_SEARCH = "search"
 IN_TRANSIT_STATUS_CODES = frozenset(
     {"12", "4", "41", "5", "6", "101", "104", "111", "112"}
 )
+# 7 at the warehouse, 8 in the poshtomat
+WAITING_STATUS_CODES = frozenset({"7", "8"})
 # A waybill that no longer exists: 2 deleted, 3 not found
 GONE_STATUS_CODES = frozenset({"2", "3"})
