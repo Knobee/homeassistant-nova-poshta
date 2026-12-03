@@ -26,6 +26,7 @@ def mock_api():
             parcel("3", ODESA, "5"),
         ],
         sent=[],
+        created=[],
         timelines={},
         latin_names={},
     )
@@ -37,6 +38,9 @@ def mock_api():
         patch(
             f"{COORDINATOR}._get_sent_data", side_effect=lambda: list(api.sent)
         ) as api.get_sent_data,
+        patch(
+            f"{COORDINATOR}._get_created_data", side_effect=lambda: list(api.created)
+        ),
         patch(
             f"{COORDINATOR}._get_latin_name",
             side_effect=lambda ref: api.latin_names.get(ref),

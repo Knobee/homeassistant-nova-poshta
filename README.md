@@ -16,7 +16,8 @@ Two more sensors count what hasn't arrived yet:
 - **Incoming parcels in transit**: parcels heading to you, from the moment the sender
   hands them over until they reach the warehouse. Limited to the tracked settlements.
 - **Sent parcels not received**: parcels sent from your phone number that the recipient
-  hasn't picked up yet, including the ones waiting at their warehouse.
+  hasn't picked up yet, including the ones waiting at their warehouse. A parcel shows up
+  as soon as its waybill is created in your account, before you hand it over.
 
 Besides `parcels`, every sensor has a `details` attribute with one entry per parcel:
 `number`, `status`, `status_code`, `status_updated`, `description`, `sender`, `recipient`,

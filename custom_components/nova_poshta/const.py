@@ -31,3 +31,8 @@ WAITING_STATUS_CODES = frozenset({"7", "8"})
 RECEIVED_STATUS_CODES = frozenset({"9", "10", "11", "106"})
 # A waybill that no longer exists: 2 deleted, 3 not found
 GONE_STATUS_CODES = frozenset({"2", "3"})
+
+# A waybill created in our account whose parcel isn't handed over yet. Only this
+# many days are looked up, so one that is never sent drops out after that.
+CREATED_STATUS_CODE = "1"
+CREATED_DAYS = 30

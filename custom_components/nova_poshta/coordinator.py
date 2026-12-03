@@ -20,6 +20,8 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .const import (
     API_KEY,
+    CREATED_DAYS,
+    CREATED_STATUS_CODE,
     DOMAIN,
     EVENT_PARCEL_STATUS,
     GONE_STATUS_CODES,
@@ -153,10 +155,41 @@ class NovaPoshtaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _LOGGER.debug("Sent parcels are unavailable: %s", error)
             return []
 
+    async def _get_created_data(self) -> list[dict]:
+        """Get the waybills created in the account for parcels not handed over yet.
+
+        They come from the account's own list of waybills, in the shape of the
+        sent parcels. A failure here is an empty list too.
+        """
+        try:
+            today = date.today()
+            response = await self._send(
+                lambda: self._client.internet_document.get_document_list(
+                    date_time_from=(today - timedelta(days=CREATED_DAYS)).strftime(
+                        "%d.%m.%Y"
+                    ),
+                    date_time_to=(today + timedelta(days=1)).strftime("%d.%m.%Y"),
+                    get_full_list=1,
+                )
+            )
+            return [
+                created_parcel(x)
+                for x in response["data"]
+                if str(x.get("StateId")) == CREATED_STATUS_CODE
+            ]
+        except (ConnectionError, InvalidAuth, LookupError, TypeError) as error:
+            _LOGGER.debug("Created waybills are unavailable: %s", error)
+            return []
+
     async def _async_update_data(self) -> dict[str, Any]:
         """Get new sensor data for Nova Poshta component."""
         data = await self._get_data()
         data["sent"] = await self._get_sent_data()
+        # A waybill isn't among the sent parcels until the parcel is handed over
+        known = {x["Number"] for x in data["sent"]}
+        data["sent"] += [
+            x for x in await self._get_created_data() if x["Number"] not in known
+        ]
         await self._load_statuses()
         self._fire_status_events(data)
         active = self._active(data["data"][0]["result"], data["sent"])
@@ -238,7 +271,11 @@ class NovaPoshtaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 or x["SettlmentAddressData"]["RecipientSettlementRef"]
                 in self.settlements
             )
-        ] + [("sent", x) for x in self._live(sent) if x["TrackingStatusCode"] in active]
+        ] + [
+            ("sent", x)
+            for x in self._live(sent)
+            if x["TrackingStatusCode"] in active | {CREATED_STATUS_CODE}
+        ]
 
     async def _load_statuses(self) -> None:
         """Recall the statuses from before the restart, once."""
@@ -321,7 +358,8 @@ class NovaPoshtaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return [
             x
             for x in self._live(self.sent_parcels)
-            if x["TrackingStatusCode"] in IN_TRANSIT_STATUS_CODES | WAITING_STATUS_CODES
+            if x["TrackingStatusCode"]
+            in IN_TRANSIT_STATUS_CODES | WAITING_STATUS_CODES | {CREATED_STATUS_CODE}
         ]
 
     @staticmethod
@@ -496,6 +534,30 @@ def _side(event: str) -> str | None:
     if "Destination" in event or "Recipient" in event:
         return "recipient"
     return None
+
+
+def created_parcel(waybill: dict) -> dict[str, Any]:
+    """Put a waybill from the account's list into the shape of a sent parcel."""
+    return {
+        "Number": waybill["IntDocNumber"],
+        "TrackingStatusCode": str(waybill["StateId"]),
+        "TrackingStatusName": waybill.get("StateName"),
+        "TrackingUpdateDate": waybill.get("DateTime"),
+        "LinkedEWs": [],
+        "CargoDescription": waybill.get("Description"),
+        "CounterpartySenderDescription": waybill.get("SenderDescription"),
+        "CounterpartyRecipientDescription": waybill.get("RecipientDescription"),
+        "CitySenderDescription": waybill.get("CitySenderDescription"),
+        "CityRecipientDescription": waybill.get("CityRecipientDescription"),
+        "SettlmentAddressData": waybill.get("SettlmentAddressData") or {},
+        "DateTime": waybill.get("DateTime"),
+        "ScheduledDeliveryDate": waybill.get("ScheduledDeliveryDate")
+        or waybill.get("EstimatedDeliveryDate"),
+        "Cost": waybill.get("Cost"),
+        "DocumentCost": waybill.get("CostOnSite"),
+        "PayerType": waybill.get("PayerType"),
+        "AfterpaymentOnGoodsCost": waybill.get("AfterpaymentOnGoodsCost"),
+    }
 
 
 def parcel_details(
