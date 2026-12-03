@@ -15,5 +15,5 @@ class NovaPoshtaEntity(CoordinatorEntity[NovaPoshtaCoordinator]):
     @property
     def available(self) -> bool:
         """Keep showing the last known parcels while Nova Poshta doesn't answer."""
-        # shortcut: nothing marks the data as stale, add a last-updated attribute if outages last hours
+        # The Last update sensor tells how old they are
         return self.coordinator.data is not None
