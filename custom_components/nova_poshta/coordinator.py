@@ -28,6 +28,7 @@ from .const import (
     GONE_STATUS_CODES,
     HTTP_TIMEOUT,
     IN_TRANSIT_STATUS_CODES,
+    PARCELS_SAVE_INTERVAL,
     RECEIVED_STATUS_CODES,
     STORAGE_SAVE_DELAY,
     STORAGE_VERSION,
@@ -59,6 +60,9 @@ class NovaPoshtaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.settlements = dict(settlements or {})
         # When Nova Poshta last answered
         self.last_success: datetime | None = None
+        # What is on disk for a restart during an outage, and since when
+        self._saved_data: dict[str, Any] | None = None
+        self._saved_at: datetime | None = None
         # {(direction, number): status code} as of the last update, None before it.
         # Kept in storage too, so that a change during a restart isn't missed.
         self._statuses: dict[tuple[str, str], str] | None = None
@@ -202,6 +206,7 @@ class NovaPoshtaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self.english:
             await self._learn_latin_names(x for _, x in active)
         self.last_success = dt_util.utcnow()
+        self._save_parcels(data)
         return data
 
     async def _get_latin_name(self, ref: str) -> str | None:
@@ -280,6 +285,40 @@ class NovaPoshtaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             for x in self._live(sent)
             if x["TrackingStatusCode"] in active | {CREATED_STATUS_CODE}
         ]
+
+    @callback
+    def _save_parcels(self, data: dict[str, Any]) -> None:
+        """Keep the last answer on disk, for a restart while Nova Poshta is down.
+
+        One snapshot, replaced when the parcels change. Otherwise it is only
+        rewritten once in a while, so the time of the last answer can be up to
+        that much too old after a power cut.
+        """
+        if self.config_entry is None:
+            return
+        answered = self.last_success
+        if (
+            data == self._saved_data
+            and self._saved_at
+            and answered - self._saved_at < timedelta(seconds=PARCELS_SAVE_INTERVAL)
+        ):
+            return
+        self._saved_data, self._saved_at = data, answered
+        parcels_store(self.hass, self.config_entry.entry_id).async_delay_save(
+            lambda: {"answered": answered.isoformat(), "data": data},
+            STORAGE_SAVE_DELAY,
+        )
+
+    async def async_restore(self) -> bool:
+        """Take the last answer from disk; tell whether there was one."""
+        if self.config_entry is None:
+            return False
+        stored = await parcels_store(self.hass, self.config_entry.entry_id).async_load()
+        if not stored:
+            return False
+        self.data = stored["data"]
+        self.last_success = dt_util.parse_datetime(stored["answered"])
+        return True
 
     async def _load_statuses(self) -> None:
         """Recall the statuses from before the restart, once."""
@@ -487,6 +526,11 @@ def _amount(value: Any) -> float | None:
         return float(value) or None
     except (TypeError, ValueError):
         return None
+
+
+def parcels_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
+    """Retrieve the storage of the last answer about an entry's parcels."""
+    return Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry_id}.parcels")
 
 
 def statuses_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, str]]:
