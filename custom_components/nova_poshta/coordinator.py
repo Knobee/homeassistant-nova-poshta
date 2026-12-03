@@ -11,16 +11,21 @@ import httpx
 from novaposhta.client import APIRequestError, InvalidAPIKeyError, NovaPoshtaApi
 from translitua import UkrainianSimple, translit
 
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.httpx_client import get_async_client
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .const import (
     API_KEY,
     DOMAIN,
+    EVENT_PARCEL_STATUS,
     HTTP_TIMEOUT,
     IN_TRANSIT_STATUS_CODES,
+    RECEIVED_STATUS_CODES,
+    STORAGE_SAVE_DELAY,
+    STORAGE_VERSION,
     UPDATE_INTERVAL,
     WAITING_STATUS_CODES,
 )
@@ -43,6 +48,10 @@ class NovaPoshtaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         empty means track all of them.
         """
         self.settlements = dict(settlements or {})
+        # {(direction, number): status code} as of the last update, None before it.
+        # Kept in storage too, so that a change during a restart isn't missed.
+        self._statuses: dict[tuple[str, str], str] | None = None
+        self._statuses_store: Store[dict[str, str]] | None = None
         async_http_client = AsyncHttpClientWrapper(get_async_client(hass))
         self._client = NovaPoshtaApi(
             data[API_KEY],
@@ -140,7 +149,54 @@ class NovaPoshtaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Get new sensor data for Nova Poshta component."""
         data = await self._get_data()
         data["sent"] = await self._get_sent_data()
+        await self._load_statuses()
+        self._fire_status_events(data)
         return data
+
+    async def _load_statuses(self) -> None:
+        """Recall the statuses from before the restart, once."""
+        if self._statuses_store is not None or self.config_entry is None:
+            return
+        self._statuses_store = statuses_store(self.hass, self.config_entry.entry_id)
+        stored = await self._statuses_store.async_load()
+        if stored is not None and self._statuses is None:
+            self._statuses = {
+                tuple(key.split(":", 1)): status for key, status in stored.items()
+            }
+
+    @callback
+    def _fire_status_events(self, data: dict[str, Any]) -> None:
+        """Fire an event for every parcel whose status changed since the last update."""
+        parcels = {
+            **{("incoming", x["Number"]): x for x in data["data"][0]["result"]},
+            **{("sent", x["Number"]): x for x in data["sent"]},
+        }
+        statuses = {key: x["TrackingStatusCode"] for key, x in parcels.items()}
+        previous, self._statuses = self._statuses, statuses
+        if self._statuses_store is not None and previous != statuses:
+            self._statuses_store.async_delay_save(
+                lambda: {f"{x}:{y}": status for (x, y), status in statuses.items()},
+                STORAGE_SAVE_DELAY,
+            )
+        if previous is None:
+            # Nothing to compare the first update with
+            return
+
+        for key, status in statuses.items():
+            if previous.get(key) == status:
+                continue
+            direction, _ = key
+            self.hass.bus.async_fire(
+                EVENT_PARCEL_STATUS,
+                {
+                    "entry_id": self.config_entry.entry_id
+                    if self.config_entry
+                    else None,
+                    "direction": direction,
+                    "previous_status_code": previous.get(key),
+                    **parcel_details(parcels[key]),
+                },
+            )
 
     @property
     def parcels(self) -> list[dict]:
@@ -277,8 +333,13 @@ def _amount(value: Any) -> float | None:
         return None
 
 
+def statuses_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, str]]:
+    """Retrieve the storage of the last seen statuses of an entry's parcels."""
+    return Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry_id}.statuses")
+
+
 def parcel_details(parcel: dict) -> dict[str, Any]:
-    """Describe a parcel for sensor attributes."""
+    """Describe a parcel for sensor attributes and events."""
     address = parcel.get("SettlmentAddressData") or {}
     return {
         "number": parcel["Number"],
@@ -294,6 +355,9 @@ def parcel_details(parcel: dict) -> dict[str, Any]:
         "warehouse": address.get("RecipientWarehouseNumber"),
         "created": _moment(parcel.get("DateTime")),
         "expected": _moment(parcel.get("ScheduledDeliveryDate")),
+        "received": _moment(parcel.get("ReceivingDateTime"))
+        if parcel["TrackingStatusCode"] in RECEIVED_STATUS_CODES
+        else None,
         "paid_storage_from": _moment(parcel.get("FirstDayStorage")),
         "returns_on": _moment(parcel.get("CargoAutoReturnDate")),
         "declared_value": _amount(parcel.get("Cost")),
