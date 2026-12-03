@@ -24,11 +24,17 @@ Besides `parcels`, every sensor has a `details` attribute with one entry per par
 `returns_on`, `declared_value`, `delivery_cost`, `delivery_payer` and `cash_on_delivery`.
 The two sensors above also have `next_expected`, the earliest expected delivery.
 
+Parcels that aren't received yet also have a `timeline`, the same one the Nova Post app
+shows: every stop passed, the current one and the planned ones, each with its `state`
+(`passed`, `now` or `future`), `event`, `description`, `time` and `side` (`sender` or
+`recipient`, the end of the trip the stop is at). `place` is for the name of the depot or
+sorting centre, which Nova Poshta leaves empty for now.
+
 ### React to status changes
 
 Whenever a parcel changes status, the `nova_poshta_parcel_status` event fires with the same
-fields as `details`, plus `direction` (`incoming` or `sent`), `previous_status_code` and
-`entry_id`:
+fields as `details` except the `timeline`, plus `direction` (`incoming` or `sent`),
+`previous_status_code` and `entry_id`:
 
 ```yml
 alias: Parcel arrived

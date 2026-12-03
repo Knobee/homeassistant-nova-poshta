@@ -135,6 +135,26 @@ async def test_no_sent_parcels(hass: HomeAssistant, mock_api) -> None:
     assert hass.states.get("sensor.dmytro_sent_parcels_not_received").state == "0"
 
 
+async def test_timeline_in_details(hass: HomeAssistant, mock_api) -> None:
+    """A parcel on its way carries its stops; one without them an empty list."""
+    stops = [
+        {"state": "now", "event": "Departure", "description": "Виїхала", "time": None}
+    ]
+    mock_api.parcels += [
+        parcel("4", KYIV, "5", status="5"),
+        parcel("5", KYIV, "5", status="6"),
+    ]
+    mock_api.timelines = {"4": stops}
+    entry = add_entry(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    details = hass.states.get("sensor.dmytro_incoming_parcels_in_transit").attributes[
+        "details"
+    ]
+    assert [x["timeline"] for x in details] == [stops, []]
+
+
 async def test_status_change_during_restart_fires_event(
     hass: HomeAssistant, mock_api, hass_storage
 ) -> None:
