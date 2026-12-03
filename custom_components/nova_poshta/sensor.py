@@ -69,6 +69,13 @@ SUMMARIES: tuple[
         "CounterpartySenderDescription",
         lambda coordinator: coordinator.incoming_in_transit,
     ),
+    (
+        "sent_parcels_not_received",
+        "Sent parcels not received",
+        "mdi:package-up",
+        "CounterpartyRecipientDescription",
+        lambda coordinator: coordinator.sent_not_received,
+    ),
 )
 
 

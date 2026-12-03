@@ -11,15 +11,18 @@ The Nova Poshta integration allows you to track delivered parcels, exposed as se
 
 ### Track parcels on the way
 
-The **Incoming parcels in transit** sensor counts what hasn't arrived yet: parcels heading
-to you, from the moment the sender creates the waybill until they reach the warehouse.
-It is limited to the tracked settlements.
+Two more sensors count what hasn't arrived yet:
+
+- **Incoming parcels in transit**: parcels heading to you, from the moment the sender
+  creates the waybill until they reach the warehouse. Limited to the tracked settlements.
+- **Sent parcels not received**: parcels sent from your phone number that the recipient
+  hasn't picked up yet, including the ones waiting at their warehouse.
 
 Besides `parcels`, every sensor has a `details` attribute with one entry per parcel:
 `number`, `status`, `status_code`, `status_updated`, `description`, `sender`, `recipient`,
 `from`, `to`, `warehouse`, `created`, `expected`, `paid_storage_from`,
 `returns_on`, `declared_value`, `delivery_cost`, `delivery_payer` and `cash_on_delivery`.
-The sensor above also has `next_expected`, the earliest expected delivery.
+The two sensors above also have `next_expected`, the earliest expected delivery.
 
 ### Track only some settlements
 

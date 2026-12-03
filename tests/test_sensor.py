@@ -93,3 +93,31 @@ async def test_incoming_in_transit_follows_settlements(
     await hass.async_block_till_done()
 
     assert hass.states.get("sensor.dmytro_incoming_parcels_in_transit").state == "1"
+
+
+async def test_sent_not_received(hass: HomeAssistant, mock_api) -> None:
+    """Sent parcels count until the recipient picks them up."""
+    mock_api.sent = [
+        parcel("10", ODESA, "5", status="5", document_type=None),
+        parcel("11", ODESA, "5", status="7", document_type=None),
+        parcel("12", ODESA, "5", status="9", document_type=None),
+    ]
+    entry = add_entry(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    sent = hass.states.get("sensor.dmytro_sent_parcels_not_received")
+    assert sent.state == "2"
+    assert sent.attributes["parcels"] == ["Книги - Друг"] * 2
+    assert [x["number"] for x in sent.attributes["details"]] == ["10", "11"]
+    # Somebody else's warehouse gets no sensor
+    assert hass.states.get("sensor.dmytro_incoming_parcels_in_transit").state == "0"
+
+
+async def test_no_sent_parcels(hass: HomeAssistant, mock_api) -> None:
+    """With nothing sent the sensor reads zero."""
+    entry = add_entry(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert hass.states.get("sensor.dmytro_sent_parcels_not_received").state == "0"

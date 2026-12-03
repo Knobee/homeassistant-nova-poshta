@@ -19,3 +19,5 @@ CONF_SEARCH = "search"
 IN_TRANSIT_STATUS_CODES = frozenset(
     {"1", "12", "4", "41", "5", "6", "101", "104", "111", "112"}
 )
+# 7 at the warehouse, 8 in the poshtomat
+WAITING_STATUS_CODES = frozenset({"7", "8"})
