@@ -1,9 +1,21 @@
 """Tests for the Nova Poshta sensors."""
 
+from datetime import timedelta
+
+from pytest_homeassistant_custom_component.common import (
+    async_capture_events,
+    async_fire_time_changed,
+)
+
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 
-from custom_components.nova_poshta.const import DOMAIN
+from custom_components.nova_poshta.const import (
+    DOMAIN,
+    EVENT_PARCEL_STATUS,
+    STORAGE_SAVE_DELAY,
+)
 
 from . import KYIV, ODESA, add_entry, parcel
 
@@ -123,3 +135,65 @@ async def test_no_sent_parcels(hass: HomeAssistant, mock_api) -> None:
     await hass.async_block_till_done()
 
     assert hass.states.get("sensor.dmytro_sent_parcels_not_received").state == "0"
+
+
+async def test_status_change_during_restart_fires_event(
+    hass: HomeAssistant, mock_api, hass_storage
+) -> None:
+    """A parcel that arrived while Home Assistant was down is still announced."""
+    mock_api.parcels = [parcel("4", KYIV, "5", status="7")]
+    entry = add_entry(hass)
+    hass_storage[f"{DOMAIN}.{entry.entry_id}.statuses"] = {
+        "version": 1,
+        "key": f"{DOMAIN}.{entry.entry_id}.statuses",
+        "data": {"incoming:4": "6"},
+    }
+    events = async_capture_events(hass, EVENT_PARCEL_STATUS)
+
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert [(x.data["number"], x.data["previous_status_code"]) for x in events] == [
+        ("4", "6")
+    ]
+
+
+async def test_first_setup_fires_no_events_and_stores_statuses(
+    hass: HomeAssistant, mock_api, hass_storage
+) -> None:
+    """With nothing stored there's nothing to compare with; the statuses are kept."""
+    entry = add_entry(hass)
+    events = async_capture_events(hass, EVENT_PARCEL_STATUS)
+
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    async_fire_time_changed(
+        hass, dt_util.utcnow() + timedelta(seconds=STORAGE_SAVE_DELAY + 1)
+    )
+    await hass.async_block_till_done()
+
+    assert events == []
+    assert hass_storage[f"{DOMAIN}.{entry.entry_id}.statuses"]["data"] == {
+        "incoming:1": "7",
+        "incoming:2": "7",
+        "incoming:3": "7",
+    }
+
+
+async def test_removed_entry_forgets_statuses(
+    hass: HomeAssistant, mock_api, hass_storage
+) -> None:
+    """Removing the entry removes what was stored for it."""
+    entry = add_entry(hass)
+    hass_storage[f"{DOMAIN}.{entry.entry_id}.statuses"] = {
+        "version": 1,
+        "key": f"{DOMAIN}.{entry.entry_id}.statuses",
+        "data": {"incoming:1": "7"},
+    }
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert f"{DOMAIN}.{entry.entry_id}.statuses" not in hass_storage

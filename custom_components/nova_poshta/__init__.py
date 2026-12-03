@@ -13,7 +13,7 @@ from .const import (
     CONF_SETTLEMENTS,
     DOMAIN,
 )
-from .coordinator import InvalidAuth, NovaPoshtaCoordinator
+from .coordinator import InvalidAuth, NovaPoshtaCoordinator, statuses_store
 
 PLATFORMS = [Platform.SENSOR]
 
@@ -62,3 +62,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass.data[DOMAIN].pop(entry.entry_id)
 
     return unload_ok
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Forget the parcels of a removed entry."""
+    await statuses_store(hass, entry.entry_id).async_remove()

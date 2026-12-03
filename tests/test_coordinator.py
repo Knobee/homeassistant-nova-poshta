@@ -3,10 +3,11 @@
 from unittest.mock import AsyncMock, MagicMock
 
 from novaposhta.client import APIRequestError
+from pytest_homeassistant_custom_component.common import async_capture_events
 
 from homeassistant.core import HomeAssistant
 
-from custom_components.nova_poshta.const import API_KEY
+from custom_components.nova_poshta.const import API_KEY, EVENT_PARCEL_STATUS
 from custom_components.nova_poshta.coordinator import (
     NovaPoshtaCoordinator,
     next_expected,
@@ -112,6 +113,49 @@ async def test_search_settlements_in_latin(hass: HomeAssistant) -> None:
     assert await coordinator.async_search_settlements("Kyiv") == []
 
 
+async def test_status_events(hass: HomeAssistant) -> None:
+    """A changed status fires an event; the first update and no change don't."""
+    coordinator = NovaPoshtaCoordinator({API_KEY: "test-key"}, hass)
+    events = async_capture_events(hass, EVENT_PARCEL_STATUS)
+    incoming = parcel("1", KYIV, "5", status="5")
+    sent = parcel("2", ODESA, "7", status="5", document_type=None)
+
+    def update() -> None:
+        coordinator._fire_status_events({**response([incoming]), "sent": [sent]})
+
+    update()
+    update()
+    await hass.async_block_till_done()
+    assert events == []
+
+    incoming["TrackingStatusCode"] = "7"
+    sent["TrackingStatusCode"] = "9"
+    update()
+    await hass.async_block_till_done()
+
+    assert [
+        (x.data["direction"], x.data["number"], x.data["previous_status_code"])
+        for x in events
+    ] == [("incoming", "1", "5"), ("sent", "2", "5")]
+    assert events[0].data["status_code"] == "7"
+    assert events[0].data["warehouse"] == "5"
+
+
+async def test_status_event_for_new_parcel(hass: HomeAssistant) -> None:
+    """A parcel that shows up after the first update fires an event too."""
+    coordinator = NovaPoshtaCoordinator({API_KEY: "test-key"}, hass)
+    events = async_capture_events(hass, EVENT_PARCEL_STATUS)
+
+    coordinator._fire_status_events({**response([]), "sent": []})
+    coordinator._fire_status_events(
+        {**response([parcel("1", KYIV, "5", status="1")]), "sent": []}
+    )
+    await hass.async_block_till_done()
+
+    assert len(events) == 1
+    assert events[0].data["previous_status_code"] is None
+
+
 async def test_sent_parcels_failure_is_empty(hass: HomeAssistant) -> None:
     """The incoming parcels don't depend on the sent ones."""
     coordinator = NovaPoshtaCoordinator({API_KEY: "test-key"}, hass)
@@ -146,6 +190,7 @@ async def test_parcel_details() -> None:
     details = parcel_details(
         {
             **parcel("1", KYIV, "5", status="7", expected="2024-05-01 20:00:00"),
+            "ReceivingDateTime": "0001-01-01 00:00:00",
             "FirstDayStorage": "",
             "Cost": "510",
             "RedeliverySum": "1200",
@@ -153,6 +198,7 @@ async def test_parcel_details() -> None:
     )
 
     assert details["expected"] == "2024-05-01T20:00:00+03:00"
+    assert details["received"] is None
     assert details["paid_storage_from"] is None
     assert details["declared_value"] == 510
     assert details["cash_on_delivery"] == 1200

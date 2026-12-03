@@ -5,10 +5,14 @@ from homeassistant.const import CONF_API_KEY
 DOMAIN = "nova_poshta"
 HTTP_TIMEOUT = 15
 UPDATE_INTERVAL = 300
+STORAGE_VERSION = 1
+STORAGE_SAVE_DELAY = 10
 
 API_KEY = CONF_API_KEY
 CONF_SETTLEMENTS = "settlements"
 CONF_SEARCH = "search"
+
+EVENT_PARCEL_STATUS = f"{DOMAIN}_parcel_status"
 
 # Tracking status codes, from the status table of TrackingDocument.getStatusDocuments
 # in the API docs. Left out on purpose: 1 waybill created (getIncomingDocumentsByPhone
@@ -22,5 +26,8 @@ IN_TRANSIT_STATUS_CODES = frozenset(
 )
 # 7 at the warehouse, 8 in the poshtomat
 WAITING_STATUS_CODES = frozenset({"7", "8"})
+# 9 received, 10 and 11 received with a money transfer, 106 received with a return
+# waybill created
+RECEIVED_STATUS_CODES = frozenset({"9", "10", "11", "106"})
 # A waybill that no longer exists: 2 deleted, 3 not found
 GONE_STATUS_CODES = frozenset({"2", "3"})

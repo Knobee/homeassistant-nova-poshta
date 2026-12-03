@@ -20,10 +20,34 @@ Two more sensors count what hasn't arrived yet:
 
 Besides `parcels`, every sensor has a `details` attribute with one entry per parcel:
 `number`, `status`, `status_code`, `status_updated`, `description`, `sender`, `recipient`,
-`from`, `to`, `warehouse`, `created`, `expected`, `paid_storage_from`,
+`from`, `to`, `warehouse`, `created`, `expected`, `received`, `paid_storage_from`,
 `returns_on`, `declared_value`, `delivery_cost`, `delivery_payer` and `cash_on_delivery`.
 The two sensors above also have `next_expected`, the earliest expected delivery. Dates
 are Kyiv times with their offset, so templates can compare them with `now()`.
+
+### React to status changes
+
+Whenever a parcel changes status, the `nova_poshta_parcel_status` event fires with the same
+fields as `details`, plus `direction` (`incoming` or `sent`), `previous_status_code` and
+`entry_id`:
+
+```yml
+alias: Parcel arrived
+trigger:
+  - platform: event
+    event_type: nova_poshta_parcel_status
+    event_data:
+      direction: incoming
+condition:
+  - condition: template
+    value_template: "{{ trigger.event.data.status_code in ['7', '8'] }}"
+action:
+  - service: notify.notify
+    data:
+      title: "{{ trigger.event.data.description }}"
+      message: "{{ trigger.event.data.status }}, {{ trigger.event.data.to }} @{{ trigger.event.data.warehouse }}"
+mode: queued
+```
 
 ### Track only some settlements
 
