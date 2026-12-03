@@ -9,6 +9,7 @@ from pytest_homeassistant_custom_component.common import (
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.update_coordinator import UpdateFailed
 from homeassistant.util import dt as dt_util
 
 from custom_components.nova_poshta.const import (
@@ -249,3 +250,18 @@ async def test_created_waybill_is_a_sent_parcel(hass: HomeAssistant, mock_api) -
         ("10", "4"),
         ("11", "1"),
     ]
+
+
+async def test_failed_update_keeps_last_known_parcels(
+    hass: HomeAssistant, mock_api
+) -> None:
+    """An outage at Nova Poshta doesn't blank the sensors."""
+    entry = add_entry(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    mock_api.get_data.side_effect = UpdateFailed("Server disconnected")
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=6))
+    await hass.async_block_till_done()
+
+    assert hass.states.get("sensor.dmytro_delivered_parcels_in_odesa_5").state == "2"
