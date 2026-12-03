@@ -156,7 +156,53 @@ class NovaPoshtaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         data["sent"] = await self._get_sent_data()
         await self._load_statuses()
         self._fire_status_events(data)
+        active = self._active(data["data"][0]["result"], data["sent"])
+        data["timelines"] = {
+            x["Number"]: await self._get_timeline(x["Number"]) for _, x in active
+        }
         return data
+
+    async def _get_timeline(self, number: str) -> list[dict[str, Any]]:
+        """Get the stops of a parcel: the ones passed, the current one and the planned.
+
+        Like the sent parcels, a failure here is an empty list.
+        """
+        try:
+            # The client has no method for this call either
+            response = await self._send(
+                lambda: self._client.send(
+                    "InternetDocument",
+                    "getDocumentsEWMovement",
+                    {"Number": number, "NewFormat": "1"},
+                )
+            )
+            return timeline_of(response["data"][0]["movement"])
+        except (ConnectionError, InvalidAuth, LookupError, TypeError) as error:
+            _LOGGER.debug("Timeline of %s is unavailable: %s", number, error)
+            return []
+
+    def details(self, parcel: dict) -> dict[str, Any]:
+        """Describe a parcel, with its timeline if it has one."""
+        return {
+            **parcel_details(parcel),
+            "timeline": self.data.get("timelines", {}).get(parcel["Number"], []),
+        }
+
+    def _active(self, incoming: list[dict], sent: list[dict]) -> list[tuple[str, dict]]:
+        """Retrieve the parcels that aren't received yet, each with its direction."""
+        active = IN_TRANSIT_STATUS_CODES | WAITING_STATUS_CODES
+        to_us = self._numbers_to_us(incoming)
+        return [
+            ("incoming", x)
+            for x in self._live(incoming)
+            if x["Number"] in to_us
+            and x["TrackingStatusCode"] in active
+            and (
+                not self.settlements
+                or x["SettlmentAddressData"]["RecipientSettlementRef"]
+                in self.settlements
+            )
+        ] + [("sent", x) for x in self._live(sent) if x["TrackingStatusCode"] in active]
 
     async def _load_statuses(self) -> None:
         """Recall the statuses from before the restart, once."""
@@ -368,6 +414,48 @@ def _amount(value: Any) -> float | None:
 def statuses_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, str]]:
     """Retrieve the storage of the last seen statuses of an entry's parcels."""
     return Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry_id}.statuses")
+
+
+def timeline_of(movement: dict[str, Any]) -> list[dict[str, Any]]:
+    """Flatten the movement of a parcel into its stops, in order.
+
+    The API marks the times as UTC, but they are Ukrainian time like every other
+    date it returns, so the mark is dropped. It names no depot or sorting centre
+    (the fields for that come empty), but the event tells which end of the trip
+    a stop is at.
+    """
+    return [
+        {
+            "state": state,
+            "event": stop.get("Event"),
+            "description": stop.get("EventDescription"),
+            "time": _moment(
+                str(
+                    stop.get("ArrivalTime")
+                    or stop.get("DepartureTime")
+                    or stop.get("Date")
+                    or ""
+                )
+                .removesuffix("Z")
+                .replace("T", " ")[:19]
+            ),
+            "side": _side(stop.get("Event") or ""),
+            "place": stop.get("WarehouseDescription")
+            or stop.get("SettlementDescription")
+            or None,
+        }
+        for state in ("passed", "now", "future")
+        for stop in movement.get(state) or []
+    ]
+
+
+def _side(event: str) -> str | None:
+    """Tell which end of the trip an event happens at, if its name says."""
+    if "Sender" in event or event in ("CreateID", "Departure"):
+        return "sender"
+    if "Destination" in event or "Recipient" in event:
+        return "recipient"
+    return None
 
 
 def parcel_details(parcel: dict) -> dict[str, Any]:

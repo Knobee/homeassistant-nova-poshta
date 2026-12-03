@@ -12,6 +12,7 @@ from custom_components.nova_poshta.coordinator import (
     NovaPoshtaCoordinator,
     next_expected,
     parcel_details,
+    timeline_of,
 )
 
 from . import KYIV, ODESA, parcel, response
@@ -305,3 +306,67 @@ async def test_next_expected_has_time_zone() -> None:
         )
         == "2024-12-02T09:00:00+02:00"
     )
+
+
+async def test_timeline() -> None:
+    """Stops come out in order, with their times read as local ones."""
+    assert timeline_of(
+        {
+            "passed": [
+                {
+                    "Event": "ArrivalSenderWarehouse",
+                    "EventDescription": "Прийнято: відділення 17",
+                    "ArrivalTime": "2024-05-01T10:56:11Z",
+                }
+            ],
+            "now": [
+                {
+                    "Event": "Departure",
+                    "EventDescription": "Виїхала з відділення",
+                    "DepartureTime": "2024-05-01T12:16:59Z",
+                }
+            ],
+            "future": [
+                {
+                    "Event": "InCityRecipientPlanFuture",
+                    "EventDescription": "Прибуде до відділення",
+                    "Date": "2024-05-02T20:00:00Z",
+                }
+            ],
+        }
+    ) == [
+        {
+            "state": "passed",
+            "event": "ArrivalSenderWarehouse",
+            "description": "Прийнято: відділення 17",
+            "time": "2024-05-01T10:56:11+03:00",
+            "side": "sender",
+            "place": None,
+        },
+        {
+            "state": "now",
+            "event": "Departure",
+            "description": "Виїхала з відділення",
+            "time": "2024-05-01T12:16:59+03:00",
+            "side": "sender",
+            "place": None,
+        },
+        {
+            "state": "future",
+            "event": "InCityRecipientPlanFuture",
+            "description": "Прибуде до відділення",
+            "time": "2024-05-02T20:00:00+03:00",
+            "side": "recipient",
+            "place": None,
+        },
+    ]
+    assert timeline_of({}) == []
+
+
+async def test_timeline_failure_is_empty(hass: HomeAssistant) -> None:
+    """A parcel is still listed when its stops can't be fetched."""
+    coordinator = NovaPoshtaCoordinator({API_KEY: "test-key"}, hass)
+    coordinator._client = MagicMock()
+    coordinator._client.send = AsyncMock(side_effect=APIRequestError("No access"))
+
+    assert await coordinator._get_timeline("1") == []
