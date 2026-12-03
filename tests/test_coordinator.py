@@ -267,3 +267,88 @@ async def test_timeline_failure_is_empty(hass: HomeAssistant) -> None:
     coordinator._client.send = AsyncMock(side_effect=APIRequestError("No access"))
 
     assert await coordinator._get_timeline("1") == []
+
+
+async def test_details_in_english() -> None:
+    """Statuses and settlements are put into English, people's own text isn't."""
+    details = parcel_details(parcel("1", KYIV, "5", status="6"), english=True)
+
+    assert details["status"] == "In the recipient's city"
+    assert details["to"] == "Kyiv"
+    assert details["description"] == "Книги"
+    assert details["sender"] == "Магазин"
+    assert details["recipient"] == "Друг"
+
+
+async def test_private_person_in_english() -> None:
+    """Nova Poshta's label for a person is put into English, a name isn't."""
+    person = {
+        **parcel("1", KYIV, "5"),
+        "CounterpartySenderDescription": "Приватна особа",  # noqa: RUF001
+    }
+
+    assert parcel_details(person, english=True)["sender"] == "Private person"
+    assert parcel_details(person)["sender"] == "Приватна особа"  # noqa: RUF001
+
+
+async def test_unknown_status_keeps_api_text() -> None:
+    """A status with no English yet stays as the API gave it."""
+    details = parcel_details(parcel("1", KYIV, "5", status="999"), english=True)
+
+    assert details["status"] == "Статус"
+
+
+async def test_timeline_in_english() -> None:
+    """Events follow a pattern; one that doesn't keeps the API's text."""
+    stops = [
+        ("CreateID", "Відправник оформив посилку"),
+        ("ArrivalSenderWarehouse", "Прийняли на відділенні 134"),
+        ("ArrivalSenderPostomat", "Прийняли в поштоматі 12345"),
+        ("Departure", "Виїхала з відділення"),
+        ("Departure", "Виїхала з поштомату"),
+        ("OrderRedirecting", "Змінено місце доставки"),
+        ("DepartureFuture", "Виїде з відділення"),
+        ("ArrivalSameSettlementLocalFuture", "Прибуде до депо"),
+        ("ArrivalRecipientWarehouse", "Прибула до відділення 77"),
+        ("ArrivalRecipientPostomat", "Прибула до поштомату 12345"),
+        ("ArrivalSenderCityDepot", "Прибула в депо"),
+        ("DepartureSenderCityTerminal", "Виїхала з сортувального центру"),
+        ("ArrivalDestinationDepotFuture", "Прибуде в депо"),
+        ("DepartureDestinationDeliveryServiceFuture", "Виїде з адресного депо"),
+        ("InCityRecipientPlanFuture", "Прибуде до поштомату"),
+        ("InCityRecipientPlanFuture", "Прибуде до відділення"),
+        ("SomethingNew", "Щось нове"),
+    ]
+    timeline = timeline_of(
+        {"passed": [{"Event": x, "EventDescription": y} for x, y in stops]},
+        english=True,
+    )
+
+    assert [x["description"] for x in timeline] == [
+        "Waybill created, not handed over yet",
+        "Accepted at branch 134",
+        "Accepted at parcel locker 12345",
+        "Left the branch",
+        "Left the parcel locker",
+        "Redirect ordered",
+        "Will leave the branch",
+        "Will arrive at the depot",
+        "Arrived at branch 77",
+        "Arrived at parcel locker 12345",
+        "Arrived at the depot",
+        "Left the sorting centre",
+        "Will arrive at the depot",
+        "Will leave the delivery depot",
+        "Will arrive at the parcel locker",
+        "Will arrive at the branch",
+        "Щось нове",
+    ]
+
+
+async def test_settlements_in_nova_poshta_spelling() -> None:
+    """Nova Poshta's own Latin spelling wins over a transliteration."""
+    details = parcel_details(
+        parcel("1", KYIV, "5"), english=True, latin_names={KYIV[0]: "Kyiv City"}
+    )
+
+    assert details["to"] == "Kyiv City"
