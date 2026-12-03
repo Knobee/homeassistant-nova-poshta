@@ -229,3 +229,21 @@ async def test_removed_entry_forgets_statuses(
     await hass.async_block_till_done()
 
     assert f"{DOMAIN}.{entry.entry_id}.statuses" not in hass_storage
+
+
+async def test_created_waybill_is_a_sent_parcel(hass: HomeAssistant, mock_api) -> None:
+    """A parcel shows up before it's handed over, and once when it's in both lists."""
+    mock_api.sent = [parcel("10", KYIV, "5", status="4", document_type=None)]
+    mock_api.created = [
+        parcel("10", KYIV, "5", status="1", document_type=None),
+        parcel("11", ODESA, "5", status="1", document_type=None),
+    ]
+    entry = add_entry(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    sent = hass.states.get("sensor.dmytro_sent_parcels_not_received")
+    assert [(x["number"], x["status_code"]) for x in sent.attributes["details"]] == [
+        ("10", "4"),
+        ("11", "1"),
+    ]

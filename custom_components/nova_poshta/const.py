@@ -28,3 +28,8 @@ WAITING_STATUS_CODES = frozenset({"7", "8"})
 # 9 received, 10 and 11 received with a money transfer, 106 received with a return
 # waybill created
 RECEIVED_STATUS_CODES = frozenset({"9", "10", "11", "106"})
+
+# A waybill that is created but whose parcel isn't handed over, and how far back
+# to look for those
+CREATED_STATUS_CODE = "1"
+CREATED_DAYS = 30

@@ -360,3 +360,49 @@ async def test_settlements_in_nova_poshta_spelling() -> None:
     )
 
     assert details["to"] == "Kyiv City"
+
+
+async def test_created_waybills(hass: HomeAssistant) -> None:
+    """Only waybills not handed over are taken, in the shape of sent parcels."""
+    coordinator = NovaPoshtaCoordinator({API_KEY: "test-key"}, hass)
+    coordinator._client = MagicMock()
+    coordinator._client.internet_document.get_document_list = AsyncMock(
+        return_value={
+            "data": [
+                {
+                    "IntDocNumber": "20",
+                    "StateId": 1,
+                    "StateName": "Створено",
+                    "Description": "Ключі",
+                    "RecipientDescription": "Друг",
+                    "CityRecipientDescription": "Київ",
+                    "DateTime": "2024-05-01 13:27:43",
+                    "EstimatedDeliveryDate": "2024-05-03 12:00:00",
+                    "CostOnSite": "90.00",
+                },
+                {"IntDocNumber": "21", "StateId": 4},
+            ]
+        }
+    )
+
+    created = await coordinator._get_created_data()
+
+    assert [x["Number"] for x in created] == ["20"]
+    details = parcel_details(created[0])
+    assert details["status_code"] == "1"
+    assert details["description"] == "Ключі"
+    assert details["recipient"] == "Друг"
+    assert details["to"] == "Київ"
+    assert details["expected"] == "2024-05-03T12:00:00"
+    assert details["delivery_cost"] == 90
+
+
+async def test_created_waybills_failure_is_empty(hass: HomeAssistant) -> None:
+    """An account that can't list waybills still has its sent parcels."""
+    coordinator = NovaPoshtaCoordinator({API_KEY: "test-key"}, hass)
+    coordinator._client = MagicMock()
+    coordinator._client.internet_document.get_document_list = AsyncMock(
+        side_effect=APIRequestError("No access")
+    )
+
+    assert await coordinator._get_created_data() == []
