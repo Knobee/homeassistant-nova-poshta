@@ -31,6 +31,13 @@ shows: every stop passed, the current one and the planned ones, each with its `s
 `recipient`, the end of the trip the stop is at). `place` is for the name of the depot or
 sorting centre, which Nova Poshta leaves empty for now.
 
+Nova Poshta's API speaks Ukrainian only. When Home Assistant is set to another language,
+`status`, the timeline's `description` and the `from` and `to` settlements are given in
+English (the settlements in Nova Poshta's own Latin spelling). What people typed
+themselves, like the parcel's `description` and the sender's name, stays as it is. A status
+or event with no English yet falls back to Nova Poshta's own text. The English follows the
+Nova Post app: a warehouse is a "branch" there and a poshtomat a "parcel locker".
+
 ### React to status changes
 
 Whenever a parcel changes status, the `nova_poshta_parcel_status` event fires with the same

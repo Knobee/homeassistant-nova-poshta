@@ -157,6 +157,20 @@ async def test_timeline_in_details(hass: HomeAssistant, mock_api) -> None:
     assert [x["timeline"] for x in details] == [stops, []]
 
 
+async def test_latin_names_are_looked_up_once(hass: HomeAssistant, mock_api) -> None:
+    """A parcel on its way gets Nova Poshta's spelling of where it goes."""
+    mock_api.parcels += [parcel("4", KYIV, "5", status="5")]
+    mock_api.latin_names = {KYIV[0]: "Kyiv City"}
+    entry = add_entry(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    details = hass.states.get("sensor.dmytro_incoming_parcels_in_transit").attributes[
+        "details"
+    ]
+    assert details[0]["to"] == "Kyiv City"
+
+
 async def test_status_change_during_restart_fires_event(
     hass: HomeAssistant, mock_api, hass_storage
 ) -> None:

@@ -27,6 +27,7 @@ def mock_api():
         ],
         sent=[],
         timelines={},
+        latin_names={},
     )
     with (
         patch(f"{COORDINATOR}.async_validate_input", return_value=None),
@@ -36,6 +37,10 @@ def mock_api():
         patch(
             f"{COORDINATOR}._get_sent_data", side_effect=lambda: list(api.sent)
         ) as api.get_sent_data,
+        patch(
+            f"{COORDINATOR}._get_latin_name",
+            side_effect=lambda ref: api.latin_names.get(ref),
+        ),
         patch(
             f"{COORDINATOR}._get_timeline",
             side_effect=lambda number: api.timelines.get(number, []),

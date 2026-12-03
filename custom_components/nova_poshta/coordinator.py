@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import date, datetime, timedelta
 import logging
 from typing import Any
@@ -31,6 +31,7 @@ from .const import (
     UPDATE_INTERVAL,
     WAITING_STATUS_CODES,
 )
+from .texts import COUNTERPARTIES, event_text, status_text
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -57,6 +58,8 @@ class NovaPoshtaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # Kept in storage too, so that a change during a restart isn't missed.
         self._statuses: dict[tuple[str, str], str] | None = None
         self._statuses_store: Store[dict[str, str]] | None = None
+        # {settlement ref: its name in Latin letters}, looked up once
+        self._latin_names: dict[str, str] = {}
         async_http_client = AsyncHttpClientWrapper(get_async_client(hass))
         self._client = NovaPoshtaApi(
             data[API_KEY],
@@ -160,7 +163,31 @@ class NovaPoshtaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         data["timelines"] = {
             x["Number"]: await self._get_timeline(x["Number"]) for _, x in active
         }
+        if self.english:
+            await self._learn_latin_names(x for _, x in active)
         return data
+
+    async def _get_latin_name(self, ref: str) -> str | None:
+        """Get the name of a settlement the way Nova Poshta spells it in Latin letters."""
+        try:
+            response = await self._send(
+                lambda: self._client.address.get_settlements(ref=ref, limit=1)
+            )
+            return response["data"][0]["DescriptionTranslit"] or None
+        except (ConnectionError, InvalidAuth, LookupError, TypeError) as error:
+            _LOGGER.debug("Latin name of %s is unavailable: %s", ref, error)
+            return None
+
+    async def _learn_latin_names(self, parcels: Iterable[dict]) -> None:
+        """Look up the Latin names of the settlements the parcels go between."""
+        for parcel in parcels:
+            address = parcel.get("SettlmentAddressData") or {}
+            for key in ("SenderSettlementRef", "RecipientSettlementRef"):
+                ref = address.get(key)
+                if ref and ref not in self._latin_names:
+                    name = await self._get_latin_name(ref)
+                    if name:
+                        self._latin_names[ref] = name
 
     async def _get_timeline(self, number: str) -> list[dict[str, Any]]:
         """Get the stops of a parcel: the ones passed, the current one and the planned.
@@ -176,15 +203,24 @@ class NovaPoshtaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     {"Number": number, "NewFormat": "1"},
                 )
             )
-            return timeline_of(response["data"][0]["movement"])
+            return timeline_of(response["data"][0]["movement"], self.english)
         except (ConnectionError, InvalidAuth, LookupError, TypeError) as error:
             _LOGGER.debug("Timeline of %s is unavailable: %s", number, error)
             return []
 
+    @property
+    def english(self) -> bool:
+        """Tell whether to put what the API says into English.
+
+        The API speaks Ukrainian only, which is right for a Home Assistant in
+        Ukrainian and of little use for one in any other language.
+        """
+        return self.hass.config.language != "uk"
+
     def details(self, parcel: dict) -> dict[str, Any]:
         """Describe a parcel, with its timeline if it has one."""
         return {
-            **parcel_details(parcel),
+            **parcel_details(parcel, self.english, self._latin_names),
             "timeline": self.data.get("timelines", {}).get(parcel["Number"], []),
         }
 
@@ -245,7 +281,7 @@ class NovaPoshtaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     else None,
                     "direction": direction,
                     "previous_status_code": previous.get(key),
-                    **parcel_details(parcels[key]),
+                    **parcel_details(parcels[key], self.english, self._latin_names),
                 },
             )
 
@@ -416,7 +452,9 @@ def statuses_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, str]]:
     return Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry_id}.statuses")
 
 
-def timeline_of(movement: dict[str, Any]) -> list[dict[str, Any]]:
+def timeline_of(
+    movement: dict[str, Any], english: bool = False
+) -> list[dict[str, Any]]:
     """Flatten the movement of a parcel into its stops, in order.
 
     The API marks the times as UTC, but they are Ukrainian time like every other
@@ -428,7 +466,9 @@ def timeline_of(movement: dict[str, Any]) -> list[dict[str, Any]]:
         {
             "state": state,
             "event": stop.get("Event"),
-            "description": stop.get("EventDescription"),
+            "description": event_text(stop.get("Event"), stop.get("EventDescription"))
+            if english
+            else stop.get("EventDescription"),
             "time": _moment(
                 str(
                     stop.get("ArrivalTime")
@@ -458,20 +498,43 @@ def _side(event: str) -> str | None:
     return None
 
 
-def parcel_details(parcel: dict) -> dict[str, Any]:
-    """Describe a parcel for sensor attributes and events."""
+def parcel_details(
+    parcel: dict, english: bool = False, latin_names: dict[str, str] | None = None
+) -> dict[str, Any]:
+    """Describe a parcel for sensor attributes and events.
+
+    latin_names maps settlement refs to Nova Poshta's own Latin spelling, which
+    is better than a transliteration when it is known.
+    """
     address = parcel.get("SettlmentAddressData") or {}
+    status = parcel.get("TrackingStatusName")
+    sender = parcel.get("CounterpartySenderDescription")
+    recipient = parcel.get("CounterpartyRecipientDescription")
+    origin = parcel.get("CitySenderDescription")
+    destination = parcel.get("CityRecipientDescription") or address.get(
+        "RecipientSettlementDescription"
+    )
+    if english:
+        status = status_text(parcel["TrackingStatusCode"], status)
+        sender = COUNTERPARTIES.get(sender, sender)
+        recipient = COUNTERPARTIES.get(recipient, recipient)
+        latin_names = latin_names or {}
+        origin = latin_names.get(address.get("SenderSettlementRef")) or (
+            place_name(origin) if origin else origin
+        )
+        destination = latin_names.get(address.get("RecipientSettlementRef")) or (
+            place_name(destination) if destination else destination
+        )
     return {
         "number": parcel["Number"],
         "status_code": parcel["TrackingStatusCode"],
-        "status": parcel.get("TrackingStatusName"),
+        "status": status,
         "status_updated": _moment(parcel.get("TrackingUpdateDate")),
         "description": parcel.get("CargoDescription"),
-        "sender": parcel.get("CounterpartySenderDescription"),
-        "recipient": parcel.get("CounterpartyRecipientDescription"),
-        "from": parcel.get("CitySenderDescription"),
-        "to": parcel.get("CityRecipientDescription")
-        or address.get("RecipientSettlementDescription"),
+        "sender": sender,
+        "recipient": recipient,
+        "from": origin,
+        "to": destination,
         "warehouse": address.get("RecipientWarehouseNumber"),
         "created": _moment(parcel.get("DateTime")),
         "expected": _moment(parcel.get("ScheduledDeliveryDate")),
