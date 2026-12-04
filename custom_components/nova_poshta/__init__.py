@@ -58,16 +58,20 @@ SEND_PARCEL_SCHEMA = vol.Schema(
         vol.Optional("packaging", default="none"): vol.In(["none", *PACKAGING]),
     }
 )
+# A waybill number as people write it, "20 4516 0730 9011" included
+WAYBILL_NUMBER = vol.All(
+    cv.string, lambda x: "".join(x.split()), vol.Match(r"^\d{11,14}$")
+)
 TRACK_SCHEMA = vol.Schema(
     {
         vol.Optional(ATTR_CONFIG_ENTRY): cv.string,
-        vol.Required("number"): vol.All(cv.string, vol.Match(r"^\d{11,14}$")),
+        vol.Required("number"): WAYBILL_NUMBER,
     }
 )
 CANCEL_WAYBILL_SCHEMA = vol.Schema(
     {
         vol.Optional(ATTR_CONFIG_ENTRY): cv.string,
-        vol.Required("number"): cv.string,
+        vol.Required("number"): WAYBILL_NUMBER,
     }
 )
 
