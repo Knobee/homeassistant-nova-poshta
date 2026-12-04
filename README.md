@@ -132,7 +132,8 @@ Nova Post app shows it. **Track a parcel** (`nova_poshta.track_parcel`) follows 
 number: it joins the incoming parcels at once, with its status, contents, sender and
 destination, and is followed through public tracking until the lists have it, or it's
 received or deleted. **Stop tracking a parcel** (`nova_poshta.stop_tracking_parcel`) ends
-that early. The numbers followed are kept across restarts.
+that early. The numbers followed are kept across restarts. Such a parcel also has
+`warehouse_kind` (`branch` or `parcel locker`), since no stop of its timeline says yet.
 
 ### Track only some settlements
 

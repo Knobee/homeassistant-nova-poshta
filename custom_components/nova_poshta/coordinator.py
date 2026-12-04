@@ -435,6 +435,7 @@ class NovaPoshtaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             **parcel_details(parcel, self.english, self._latin_names),
             "timeline": self.data.get("timelines", {}).get(parcel["Number"], []),
             "redirect": self.data.get("redirects", {}).get(parcel["Number"]),
+            "warehouse_kind": parcel.get("WarehouseKind"),
             "previous_waybill": self._previous_waybill(parcel),
         }
 
@@ -778,6 +779,10 @@ def tracked_parcel(row: dict) -> dict[str, Any]:
         "DocumentCost": row.get("DocumentCost"),
         "PayerType": row.get("PayerType"),
         "AfterpaymentOnGoodsCost": row.get("AfterpaymentOnGoodsCost"),
+        # Before hand-over no stop says whether it's a branch or a parcel locker
+        "WarehouseKind": {"Postomat": "parcel locker", "Branch": "branch"}.get(
+            row.get("CategoryOfWarehouse")
+        ),
     }
 
 

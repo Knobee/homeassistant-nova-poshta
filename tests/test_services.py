@@ -235,6 +235,7 @@ async def test_tracked_parcel_joins_the_incoming_ones_until_listed(
         "CityRecipient": "Київ",
         "RefSettlementRecipient": "kyiv-ref",
         "WarehouseRecipientNumber": 5,
+        "CategoryOfWarehouse": "Postomat",
         "DateCreated": "04-12-2026 13:20:12",
         "ScheduledDeliveryDate": "06-12-2026 18:00:00",
     }
@@ -256,8 +257,12 @@ async def test_tracked_parcel_joins_the_incoming_ones_until_listed(
             "2026-12-06T18:00:00",
         )
         sensor = "sensor.dmytro_incoming_parcels_in_transit"
-        numbers = [x["number"] for x in hass.states.get(sensor).attributes["details"]]
-        assert "20450000000004" in numbers
+        tracked = [
+            x
+            for x in hass.states.get(sensor).attributes["details"]
+            if x["number"] == "20450000000004"
+        ]
+        assert tracked[0]["warehouse_kind"] == "parcel locker"
 
         # Handed over: the incoming list has it now, so following stops
         mock_api.parcels.append(parcel("20450000000004", KYIV, "5", status="4"))
