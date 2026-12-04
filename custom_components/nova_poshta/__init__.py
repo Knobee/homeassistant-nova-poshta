@@ -26,6 +26,7 @@ from homeassistant.helpers.typing import ConfigType
 from .const import (
     CONF_SETTLEMENTS,
     DOMAIN,
+    PACKAGING,
 )
 from .coordinator import (
     InvalidAuth,
@@ -53,6 +54,7 @@ SEND_PARCEL_SCHEMA = vol.Schema(
         vol.Required("declared_value"): vol.All(vol.Coerce(int), vol.Range(min=1)),
         vol.Required("description"): cv.string,
         vol.Optional("payer", default="Sender"): vol.In(["Sender", "Recipient"]),
+        vol.Optional("packaging", default="none"): vol.In(["none", *PACKAGING]),
     }
 )
 CANCEL_WAYBILL_SCHEMA = vol.Schema(

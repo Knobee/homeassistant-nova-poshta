@@ -26,6 +26,7 @@ from .const import (
     EVENT_PARCEL_STATUS,
     HTTP_TIMEOUT,
     IN_TRANSIT_STATUS_CODES,
+    PACKAGING,
     PARCELS_SAVE_INTERVAL,
     RECEIVED_STATUS_CODES,
     STORAGE_SAVE_DELAY,
@@ -683,6 +684,7 @@ async def async_send_parcel(
     declared_value: int,
     description: str,
     payer: str = "Sender",
+    packaging: str = "none",
 ) -> dict[str, Any]:
     """Create a waybill between two branches or parcel lockers, given by number.
 
@@ -736,6 +738,7 @@ async def async_send_parcel(
         )[0]["Ref"]
     from_city_ref = await _city_ref(call, from_city)
     to_city_ref = await _city_ref(call, to_city)
+    seats = await _packed_seat(call, packaging, weight) if packaging != "none" else {}
     created = (
         await call(
             "InternetDocument",
@@ -760,6 +763,7 @@ async def async_send_parcel(
                 "RecipientAddress": await _branch_ref(call, to_city_ref, to_branch),
                 "ContactRecipient": contact,
                 "RecipientsPhone": phone,
+                **seats,
             },
         )
     )[0]
@@ -811,6 +815,35 @@ async def _city_ref(call: Callable, name: str) -> str:
     raise HomeAssistantError(
         f"No single city called {name}; Nova Poshta has: {options}"
     )
+
+
+async def _packed_seat(call: Callable, packaging: str, weight: float) -> dict[str, Any]:
+    """Describe the parcel as one seat in Nova Poshta's packaging.
+
+    Packing needs the seat's size; the packaging's own size is what Nova Poshta
+    uses anyway, so nobody has to measure. Tested on a waybill on 2026-12-04.
+    """
+    packs = await call("Common", "getPackList", {})
+    found = [x for x in packs if x.get("Description") == PACKAGING[packaging]]
+    if not found:
+        raise HomeAssistantError(f"Nova Poshta no longer offers {PACKAGING[packaging]}")
+    pack = found[0]
+    # getPackList gives millimetres, a seat wants centimetres; envelopes are flat
+    length, width, height = (
+        max(float(pack.get(x) or 0) / 10, 1) for x in ("Length", "Width", "Height")
+    )
+    return {
+        "OptionsSeat": [
+            {
+                "weight": str(weight),
+                "volumetricLength": f"{length:g}",
+                "volumetricWidth": f"{width:g}",
+                "volumetricHeight": f"{height:g}",
+                "volumetricVolume": f"{length * width * height / 1_000_000:.4f}",
+                "packRef": pack["Ref"],
+            }
+        ]
+    }
 
 
 async def _branch_ref(call: Callable, city_ref: str, number: str) -> str:

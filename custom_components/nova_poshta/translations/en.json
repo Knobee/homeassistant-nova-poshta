@@ -109,6 +109,10 @@
         "payer": {
           "name": "Who pays",
           "description": "Who pays for the delivery."
+        },
+        "packaging": {
+          "name": "Packaging",
+          "description": "Nova Poshta packs the parcel for you at the branch, for a fee. Nobody packs at a parcel locker."
         }
       }
     },
@@ -132,6 +136,22 @@
       "options": {
         "Sender": "Sender (you)",
         "Recipient": "Recipient"
+      }
+    },
+    "packaging": {
+      "options": {
+        "none": "None, it's packed already",
+        "envelope_small": "Bubble envelope, small (150×215 mm)",
+        "envelope_medium": "Bubble envelope, medium (180×265 mm)",
+        "box_0_5_flat": "Box for 0.5 kg, flat, with filler",
+        "box_0_5": "Box for 0.5 kg, with filler",
+        "box_1": "Box for 1 kg, with filler",
+        "box_2": "Box for 2 kg, with filler",
+        "box_5": "Box for 5 kg, with filler",
+        "box_10": "Box for 10 kg, with filler",
+        "locker_box_small": "Parcel locker box, small",
+        "locker_box_medium": "Parcel locker box, medium",
+        "locker_box_large": "Parcel locker box, large"
       }
     }
   }

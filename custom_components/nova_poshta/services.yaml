@@ -67,6 +67,24 @@ send_parcel:
             - Sender
             - Recipient
           translation_key: payer
+    packaging:
+      default: none
+      selector:
+        select:
+          options:
+            - none
+            - envelope_small
+            - envelope_medium
+            - box_0_5_flat
+            - box_0_5
+            - box_1
+            - box_2
+            - box_5
+            - box_10
+            - locker_box_small
+            - locker_box_medium
+            - locker_box_large
+          translation_key: packaging
 cancel_waybill:
   fields:
     config_entry_id:

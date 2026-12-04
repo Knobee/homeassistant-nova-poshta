@@ -73,6 +73,8 @@ parcel lockers given by number. Only administrators can run them.
 - **Send a parcel** (`nova_poshta.send_parcel`) takes the two cities (in
   Ukrainian) and branch or parcel locker numbers, the recipient's name (surname
   first) and phone, the weight, the declared value, the contents and who pays.
+  Optionally Nova Poshta packs it for you, at a branch, in one of their envelopes
+  or boxes.
   It answers with the waybill `number`, the delivery `cost`, the `expected` date
   and whether the recipient was saved as a `new_contact`.
 - **Cancel a waybill** (`nova_poshta.cancel_waybill`) deletes one by number.
