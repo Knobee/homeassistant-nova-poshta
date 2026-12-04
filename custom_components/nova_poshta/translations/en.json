@@ -60,5 +60,79 @@
       "no_results": "Nothing found. Type the name in Ukrainian, e.g. Київ.",
       "cannot_connect": "Failed to connect"
     }
+  },
+  "services": {
+    "send_parcel": {
+      "name": "Send a parcel",
+      "description": "Creates a Nova Poshta waybill between two branches or parcel lockers. Nothing is charged until you hand the parcel over; until then, Cancel a waybill deletes it.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Account",
+          "description": "The Nova Poshta entry to send from. Needed only when there is more than one."
+        },
+        "from_city": {
+          "name": "From city",
+          "description": "Your city, in Ukrainian."
+        },
+        "from_branch": {
+          "name": "From branch or parcel locker",
+          "description": "The number of the branch or parcel locker where you hand it over."
+        },
+        "to_city": {
+          "name": "To city",
+          "description": "The recipient's city, in Ukrainian."
+        },
+        "to_branch": {
+          "name": "To branch or parcel locker",
+          "description": "The number of the recipient's branch or parcel locker."
+        },
+        "recipient_name": {
+          "name": "Recipient",
+          "description": "Surname first, as in the passport."
+        },
+        "recipient_phone": {
+          "name": "Recipient's phone",
+          "description": "380XXXXXXXXX. Saved as a contact in your account if it isn't one already."
+        },
+        "weight": {
+          "name": "Weight",
+          "description": "In kilograms."
+        },
+        "declared_value": {
+          "name": "Declared value",
+          "description": "What the contents are worth, in hryvnias. Sets the insurance."
+        },
+        "description": {
+          "name": "Contents",
+          "description": "What is inside."
+        },
+        "payer": {
+          "name": "Who pays",
+          "description": "Who pays for the delivery."
+        }
+      }
+    },
+    "cancel_waybill": {
+      "name": "Cancel a waybill",
+      "description": "Deletes a waybill this account created, as long as the parcel isn't handed over.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Account",
+          "description": "The Nova Poshta entry the waybill belongs to. Needed only when there is more than one."
+        },
+        "number": {
+          "name": "Waybill number",
+          "description": "The 14-digit number."
+        }
+      }
+    }
+  },
+  "selector": {
+    "payer": {
+      "options": {
+        "Sender": "Sender (you)",
+        "Recipient": "Recipient"
+      }
+    }
   }
 }

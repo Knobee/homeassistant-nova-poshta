@@ -4,10 +4,24 @@ from __future__ import annotations
 
 import logging
 
+import voluptuous as vol
+
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+from homeassistant.core import (
+    HomeAssistant,
+    ServiceCall,
+    ServiceResponse,
+    SupportsResponse,
+)
+from homeassistant.exceptions import (
+    ConfigEntryAuthFailed,
+    ConfigEntryNotReady,
+    ServiceValidationError,
+)
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.service import async_register_admin_service
+from homeassistant.helpers.typing import ConfigType
 
 from .const import (
     CONF_SETTLEMENTS,
@@ -16,11 +30,78 @@ from .const import (
 from .coordinator import (
     InvalidAuth,
     NovaPoshtaCoordinator,
+    async_cancel_waybill,
+    async_send_parcel,
     parcels_store,
     statuses_store,
 )
 
 PLATFORMS = [Platform.SENSOR]
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+ATTR_CONFIG_ENTRY = "config_entry_id"
+SEND_PARCEL_SCHEMA = vol.Schema(
+    {
+        vol.Optional(ATTR_CONFIG_ENTRY): cv.string,
+        vol.Required("from_city"): cv.string,
+        vol.Required("from_branch"): cv.string,
+        vol.Required("to_city"): cv.string,
+        vol.Required("to_branch"): cv.string,
+        vol.Required("recipient_name"): cv.string,
+        vol.Required("recipient_phone"): cv.string,
+        vol.Required("weight"): vol.All(vol.Coerce(float), vol.Range(min=0.1)),
+        vol.Required("declared_value"): vol.All(vol.Coerce(int), vol.Range(min=1)),
+        vol.Required("description"): cv.string,
+        vol.Optional("payer", default="Sender"): vol.In(["Sender", "Recipient"]),
+    }
+)
+CANCEL_WAYBILL_SCHEMA = vol.Schema(
+    {
+        vol.Optional(ATTR_CONFIG_ENTRY): cv.string,
+        vol.Required("number"): cv.string,
+    }
+)
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register the actions that create and delete waybills.
+
+    Admin only: a waybill costs money once the parcel is handed over.
+    """
+
+    def coordinator_for(call: ServiceCall) -> NovaPoshtaCoordinator:
+        coordinators = hass.data.get(DOMAIN, {})
+        entry_id = call.data.get(ATTR_CONFIG_ENTRY)
+        if entry_id:
+            if entry_id not in coordinators:
+                raise ServiceValidationError(f"No loaded Nova Poshta entry {entry_id}")
+            return coordinators[entry_id]
+        if len(coordinators) != 1:
+            raise ServiceValidationError(
+                "Pick the Nova Poshta entry: there isn't exactly one loaded"
+            )
+        return next(iter(coordinators.values()))
+
+    async def send_parcel(call: ServiceCall) -> ServiceResponse:
+        fields = {k: v for k, v in call.data.items() if k != ATTR_CONFIG_ENTRY}
+        return await async_send_parcel(coordinator_for(call), **fields)
+
+    async def cancel_waybill(call: ServiceCall) -> None:
+        await async_cancel_waybill(coordinator_for(call), call.data["number"])
+
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        "send_parcel",
+        send_parcel,
+        SEND_PARCEL_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    async_register_admin_service(
+        hass, DOMAIN, "cancel_waybill", cancel_waybill, CANCEL_WAYBILL_SCHEMA
+    )
+    return True
+
 
 _LOGGER = logging.getLogger(__name__)
 
