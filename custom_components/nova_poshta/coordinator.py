@@ -24,10 +24,12 @@ from .const import (
     API_KEY,
     CREATED_DAYS,
     CREATED_STATUS_CODE,
+    DELETED_STATUS_CODE,
     DOMAIN,
     EVENT_PARCEL_STATUS,
     HTTP_TIMEOUT,
     IN_TRANSIT_STATUS_CODES,
+    NOT_FOUND_STATUS_CODE,
     PACKAGING,
     PARCELS_SAVE_INTERVAL,
     RECEIVED_STATUS_CODES,
@@ -67,6 +69,11 @@ class NovaPoshtaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._statuses_store: Store[dict[str, str]] | None = None
         # {settlement ref: its name in Latin letters}, looked up once
         self._latin_names: dict[str, str] = {}
+        # Parcel numbers followed by hand until the account's lists have them,
+        # kept in storage; None until loaded
+        self._tracked: list[str] | None = None
+        # The account's own phone, which public tracking wants; looked up once
+        self._phone: str | None = None
         async_http_client = AsyncHttpClientWrapper(get_async_client(hass))
         self._client = NovaPoshtaApi(
             data[API_KEY],
@@ -210,6 +217,7 @@ class NovaPoshtaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         data["sent"] += [
             x for x in await self._get_created_data() if x["Number"] not in known
         ]
+        await self._add_tracked(data)
         await self._load_statuses()
         self._fire_status_events(data)
         active = self._active(data["data"][0]["result"], data["sent"])
@@ -255,6 +263,118 @@ class NovaPoshtaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     name = await self._get_latin_name(ref)
                     if name:
                         self._latin_names[ref] = name
+
+    async def _tracked_numbers(self) -> list[str]:
+        if self._tracked is None:
+            stored = None
+            if self.config_entry is not None:
+                stored = await tracked_store(
+                    self.hass, self.config_entry.entry_id
+                ).async_load()
+            self._tracked = list(stored or [])
+        return self._tracked
+
+    async def _save_tracked(self) -> None:
+        if self.config_entry is not None:
+            await tracked_store(self.hass, self.config_entry.entry_id).async_save(
+                self._tracked
+            )
+
+    async def async_track(self, number: str) -> dict[str, Any]:
+        """Follow a parcel by its number until the account's lists have it.
+
+        For a parcel the sender hasn't handed over yet: Nova Poshta's lists only
+        show it to the recipient once it's handed over. Answers its details.
+        """
+        found = await self._get_tracked_data([number])
+        if not found or found[0]["TrackingStatusCode"] == NOT_FOUND_STATUS_CODE:
+            raise HomeAssistantError(f"Nova Poshta doesn't know parcel {number}")
+        tracked = await self._tracked_numbers()
+        if number not in tracked:
+            tracked.append(number)
+            await self._save_tracked()
+        await self.async_request_refresh()
+        return parcel_details(found[0], self.english, self._latin_names)
+
+    async def async_stop_tracking(self, number: str) -> None:
+        """Stop following a parcel by number."""
+        tracked = await self._tracked_numbers()
+        if number in tracked:
+            tracked.remove(number)
+            await self._save_tracked()
+            await self.async_request_refresh()
+
+    async def _add_tracked(self, data: dict[str, Any]) -> None:
+        """Put the parcels followed by number among the incoming ones.
+
+        A parcel stops being followed once the incoming list has it, or once it
+        is received, deleted or unknown.
+        """
+        tracked = await self._tracked_numbers()
+        if not tracked:
+            return
+        incoming = data["data"][0]["result"]
+        listed = {x["Number"] for x in incoming}
+        done = {NOT_FOUND_STATUS_CODE, DELETED_STATUS_CODE} | RECEIVED_STATUS_CODES
+        rows = await self._get_tracked_data([x for x in tracked if x not in listed])
+        incoming += [x for x in rows if x["TrackingStatusCode"] not in done]
+        keep = [
+            x
+            for x in tracked
+            if x not in listed
+            and not any(
+                y["Number"] == x and y["TrackingStatusCode"] in done for y in rows
+            )
+        ]
+        if keep != tracked:
+            self._tracked = keep
+            await self._save_tracked()
+
+    async def _get_tracked_data(self, numbers: list[str]) -> list[dict[str, Any]]:
+        """Track parcels by number, in the shape of the incoming list.
+
+        A failure here is no parcels, like the other extra lists.
+        """
+        if not numbers:
+            return []
+        try:
+            if self._phone is None:
+                self._phone = await self._get_own_phone()
+            response = await self._send(
+                lambda: self._client.send(
+                    "TrackingDocument",
+                    "getStatusDocuments",
+                    {
+                        # The phone unlocks the details of a parcel not in the account
+                        "Documents": [
+                            {"DocumentNumber": x, "Phone": self._phone} for x in numbers
+                        ]
+                    },
+                )
+            )
+            return [tracked_parcel(x) for x in response["data"]]
+        except (ConnectionError, InvalidAuth, LookupError, TypeError) as error:
+            _LOGGER.debug("Tracking by number is unavailable: %s", error)
+            return []
+
+    async def _get_own_phone(self) -> str:
+        """Get the account's phone, from its sender contact."""
+        response = await self._send(
+            lambda: self._client.send(
+                "Counterparty",
+                "getCounterparties",
+                {"CounterpartyProperty": "Sender", "Page": "1"},
+            )
+        )
+        sender = response["data"][0]["Ref"]
+        response = await self._send(
+            lambda: self._client.send(
+                "Counterparty",
+                "getCounterpartyContactPersons",
+                {"Ref": sender, "Page": "1"},
+            )
+        )
+        return response["data"][0]["Phones"]
 
     async def _get_redirects(self, numbers: list[str]) -> dict[str, dict[str, Any]]:
         """Get the redirects ordered for these parcels that Nova Poshta hasn't made yet.
@@ -556,6 +676,8 @@ def _moment(value: Any) -> str | None:
     for date_format in (
         "%Y-%m-%d %H:%M:%S",
         "%d.%m.%Y %H:%M:%S",
+        # Public tracking writes its dates this way
+        "%d-%m-%Y %H:%M:%S",
         "%Y-%m-%d",
         "%d.%m.%Y",
     ):
@@ -628,6 +750,40 @@ def _side(event: str) -> str | None:
     if "Destination" in event or "Recipient" in event:
         return "recipient"
     return None
+
+
+def tracked_parcel(row: dict) -> dict[str, Any]:
+    """Put a parcel from public tracking into the shape of the incoming list."""
+    return {
+        "Number": row["Number"],
+        "TypeOfDocument": "Incoming",
+        "TrackingStatusCode": str(row.get("StatusCode")),
+        "TrackingStatusName": row.get("Status"),
+        "TrackingUpdateDate": row.get("TrackingUpdateDate"),
+        "LinkedEWs": [],
+        "CargoDescription": row.get("CargoDescriptionString"),
+        "CounterpartySenderDescription": row.get("CounterpartySenderDescription"),
+        "CounterpartyRecipientDescription": row.get("CounterpartyRecipientDescription"),
+        "CitySenderDescription": row.get("CitySender"),
+        "CityRecipientDescription": row.get("CityRecipient"),
+        "SettlmentAddressData": {
+            "SenderSettlementRef": row.get("RefSettlementSender"),
+            "RecipientSettlementRef": row.get("RefSettlementRecipient"),
+            "RecipientSettlementDescription": row.get("CityRecipient"),
+            "RecipientWarehouseNumber": str(row.get("WarehouseRecipientNumber") or ""),
+        },
+        "DateTime": row.get("DateCreated"),
+        "ScheduledDeliveryDate": row.get("ScheduledDeliveryDate"),
+        "Cost": row.get("AnnouncedPrice"),
+        "DocumentCost": row.get("DocumentCost"),
+        "PayerType": row.get("PayerType"),
+        "AfterpaymentOnGoodsCost": row.get("AfterpaymentOnGoodsCost"),
+    }
+
+
+def tracked_store(hass: HomeAssistant, entry_id: str) -> Store[list[str]]:
+    """Retrieve the storage of the parcel numbers followed by hand."""
+    return Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry_id}.tracked")
 
 
 def created_parcel(waybill: dict) -> dict[str, Any]:

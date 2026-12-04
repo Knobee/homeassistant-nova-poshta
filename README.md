@@ -124,6 +124,16 @@ sequence:
 
 Courier pickup, address delivery and cash on delivery aren't supported.
 
+### Track a parcel by number
+
+Nova Poshta's lists only show you an incoming parcel once the sender has handed it over.
+Before that, a waybill the sender has created is invisible to the integration, though the
+Nova Post app shows it. **Track a parcel** (`nova_poshta.track_parcel`) follows one by its
+number: it joins the incoming parcels at once, with its status, contents, sender and
+destination, and is followed through public tracking until the lists have it, or it's
+received or deleted. **Stop tracking a parcel** (`nova_poshta.stop_tracking_parcel`) ends
+that early. The numbers followed are kept across restarts.
+
 ### Track only some settlements
 
 Using one account in several homes? Pick the settlements each Home Assistant tracks, at setup
