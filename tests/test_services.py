@@ -7,7 +7,7 @@ import pytest
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, Unauthorized
 
-from custom_components.nova_poshta.const import DOMAIN
+from custom_components.nova_poshta.const import DOMAIN, PACKAGING
 
 from . import add_entry
 
@@ -59,6 +59,16 @@ class FakeApi:
                 {"Ref": "waybill", "IntDocNumber": "20450000000003"}
             ],
             ("InternetDocument", "delete"): lambda p: [{"Ref": "waybill"}],
+            ("Common", "getPackList"): lambda p: [
+                {"Ref": "other-pack", "Description": "Something else"},
+                {
+                    "Ref": "flat-box",
+                    "Description": PACKAGING["box_0_5_flat"],
+                    "Length": "240.0",
+                    "Width": "170.0",
+                    "Height": "49.0",
+                },
+            ],
         }
 
     async def __call__(self, model: str, method: str, properties: dict) -> list:
@@ -177,3 +187,35 @@ async def test_only_admins_may_send(
             )
 
     assert api.calls == []
+
+
+async def test_packaging_describes_one_seat_in_that_box(
+    hass: HomeAssistant, mock_api
+) -> None:
+    """The box's own size, in centimetres, is the seat's size."""
+    api = FakeApi(recipient_contacts=[])
+    with patch(f"{COORDINATOR}.async_call", side_effect=api.__call__):
+        await _setup(hass, api)
+        await hass.services.async_call(
+            DOMAIN,
+            "send_parcel",
+            {**SEND, "packaging": "box_0_5_flat"},
+            blocking=True,
+            return_response=True,
+        )
+        await hass.services.async_call(
+            DOMAIN, "send_parcel", SEND, blocking=True, return_response=True
+        )
+
+    packed, unpacked = api.sent("InternetDocument", "save")
+    assert packed["OptionsSeat"] == [
+        {
+            "weight": "0.5",
+            "volumetricLength": "24",
+            "volumetricWidth": "17",
+            "volumetricHeight": "4.9",
+            "volumetricVolume": "0.0020",
+            "packRef": "flat-box",
+        }
+    ]
+    assert "OptionsSeat" not in unpacked
