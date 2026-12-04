@@ -246,7 +246,7 @@ async def test_tracked_parcel_joins_the_incoming_ones_until_listed(
         details = await hass.services.async_call(
             DOMAIN,
             "track_parcel",
-            {"number": "20450000000004"},
+            {"number": "20 4500 0000 0004"},
             blocking=True,
             return_response=True,
         )
