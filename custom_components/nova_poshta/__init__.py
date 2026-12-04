@@ -35,6 +35,7 @@ from .coordinator import (
     async_send_parcel,
     parcels_store,
     statuses_store,
+    tracked_store,
 )
 
 PLATFORMS = [Platform.SENSOR]
@@ -55,6 +56,12 @@ SEND_PARCEL_SCHEMA = vol.Schema(
         vol.Required("description"): cv.string,
         vol.Optional("payer", default="Sender"): vol.In(["Sender", "Recipient"]),
         vol.Optional("packaging", default="none"): vol.In(["none", *PACKAGING]),
+    }
+)
+TRACK_SCHEMA = vol.Schema(
+    {
+        vol.Optional(ATTR_CONFIG_ENTRY): cv.string,
+        vol.Required("number"): vol.All(cv.string, vol.Match(r"^\d{11,14}$")),
     }
 )
 CANCEL_WAYBILL_SCHEMA = vol.Schema(
@@ -101,6 +108,24 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     )
     async_register_admin_service(
         hass, DOMAIN, "cancel_waybill", cancel_waybill, CANCEL_WAYBILL_SCHEMA
+    )
+
+    async def track_parcel(call: ServiceCall) -> ServiceResponse:
+        return await coordinator_for(call).async_track(call.data["number"])
+
+    async def stop_tracking_parcel(call: ServiceCall) -> None:
+        await coordinator_for(call).async_stop_tracking(call.data["number"])
+
+    # Read-only towards Nova Poshta, so open to every user
+    hass.services.async_register(
+        DOMAIN,
+        "track_parcel",
+        track_parcel,
+        TRACK_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN, "stop_tracking_parcel", stop_tracking_parcel, TRACK_SCHEMA
     )
     return True
 
@@ -158,3 +183,4 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Forget the parcels of a removed entry."""
     await statuses_store(hass, entry.entry_id).async_remove()
     await parcels_store(hass, entry.entry_id).async_remove()
+    await tracked_store(hass, entry.entry_id).async_remove()
