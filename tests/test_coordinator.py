@@ -11,6 +11,7 @@ from custom_components.nova_poshta.const import API_KEY, EVENT_PARCEL_STATUS
 from custom_components.nova_poshta.coordinator import (
     NovaPoshtaCoordinator,
     parcel_details,
+    redirect_of,
     timeline_of,
 )
 
@@ -406,3 +407,26 @@ async def test_created_waybills_failure_is_empty(hass: HomeAssistant) -> None:
     )
 
     assert await coordinator._get_created_data() == []
+
+
+async def test_redirect_order_describes_the_new_destination() -> None:
+    """A pending order names the new parcel locker, branch or address."""
+    order = {
+        "OrderNumber": "104-1",
+        "CityRecipient": "Харків",
+        "RecipientAddress": 'Харків, Поштомат "Нова Пошта" №12345: вул. Сумська, 1',
+        "EstimatedDeliveryDate": "05.12.2026",
+    }
+    assert redirect_of(order) == {
+        "order": "104-1",
+        "to": "Харків",
+        "kind": "parcel locker",
+        "warehouse": "12345",
+        "expected": "2026-12-05",
+    }
+    branch = redirect_of(
+        {**order, "RecipientAddress": "Харків, Відділення №7: вул. Сумська, 1"}
+    )
+    assert (branch["kind"], branch["warehouse"]) == ("branch", "7")
+    home = redirect_of({**order, "RecipientAddress": "Харків, вул. Сумська, 1, кв. 2"})
+    assert (home["kind"], home["warehouse"]) == ("address", None)

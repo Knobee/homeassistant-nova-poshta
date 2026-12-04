@@ -25,6 +25,12 @@ Besides `parcels`, every sensor has a `details` attribute with one entry per par
 `returns_on`, `declared_value`, `delivery_cost`, `delivery_payer` and `cash_on_delivery`.
 The two sensors above also have `next_expected`, the earliest expected delivery.
 
+A parcel whose address changed (status 104) because you ordered a redirect from this
+account also has a `redirect`: the `order` number, the new settlement (`to`), its `kind`
+(`branch`, `parcel locker` or `address`), the `warehouse` number and the `expected` date.
+Until Nova Poshta makes the waybill for the new leg, the parcel itself still shows its old
+destination. Redirects ordered elsewhere, for example by the sender, aren't listed.
+
 Parcels that aren't received yet also have a `timeline`, the same one the Nova Post app
 shows: every stop passed, the current one and the planned ones, each with its `state`
 (`passed`, `now` or `future`), `event`, `description`, `time` and `side` (`sender` or

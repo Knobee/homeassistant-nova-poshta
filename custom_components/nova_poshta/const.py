@@ -33,6 +33,9 @@ RECEIVED_STATUS_CODES = frozenset({"9", "10", "11", "106"})
 # A waybill that is created but whose parcel isn't handed over, and how far back
 # to look for those
 CREATED_STATUS_CODE = "1"
+# A redirect was ordered; until Nova Poshta makes the waybill for the new leg, the
+# parcel still shows its old destination
+ADDRESS_CHANGED_STATUS_CODE = "104"
 
 # Packaging Nova Poshta can put a parcel in, by option: their name in Common.getPackList,
 # exactly as they spell it, mixed alphabets included (the C in C/13 is Cyrillic there)
