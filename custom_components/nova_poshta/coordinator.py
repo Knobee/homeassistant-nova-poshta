@@ -223,7 +223,13 @@ class NovaPoshtaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         ]
         data["redirects"] = await self._get_redirects(redirected) if redirected else {}
         if self.english:
-            await self._learn_latin_names(x for _, x in active)
+            # The first waybills of redirects too, for where those parcels began
+            earlier = [
+                x
+                for x in data["data"][0]["result"] + data["sent"]
+                if x.get("LinkedEWs")
+            ]
+            await self._learn_latin_names([x for _, x in active] + earlier)
         self.last_success = dt_util.utcnow()
         self._save_parcels(data)
         return data
@@ -309,6 +315,34 @@ class NovaPoshtaCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             **parcel_details(parcel, self.english, self._latin_names),
             "timeline": self.data.get("timelines", {}).get(parcel["Number"], []),
             "redirect": self.data.get("redirects", {}).get(parcel["Number"]),
+            "previous_waybill": self._previous_waybill(parcel),
+        }
+
+    def _previous_waybill(self, parcel: dict) -> dict[str, Any] | None:
+        """Describe the waybill a redirect or a return continues, and where it began.
+
+        The old waybill names the new one in LinkedEWs, wherever the parcel was
+        when the redirect was ordered. A chain of redirects is followed back to
+        the first waybill for the sender, origin and date.
+        """
+        rows = self.data["data"][0]["result"] + self.data.get("sent", [])
+        previous_of = {ew["Number"]: x for x in rows for ew in x.get("LinkedEWs") or []}
+        previous = previous_of.get(parcel["Number"])
+        if previous is None:
+            return None
+        first = previous
+        for _ in range(len(rows)):  # a bound, in case two waybills ever name each other
+            if first["Number"] not in previous_of:
+                break
+            first = previous_of[first["Number"]]
+        start = parcel_details(first, self.english, self._latin_names)
+        return {
+            "number": previous["Number"],
+            "reason": parcel.get("OwnerDocumentType"),
+            "first_number": first["Number"],
+            "sender": start["sender"],
+            "from": start["from"],
+            "created": start["created"],
         }
 
     def _active(self, incoming: list[dict], sent: list[dict]) -> list[tuple[str, dict]]:
