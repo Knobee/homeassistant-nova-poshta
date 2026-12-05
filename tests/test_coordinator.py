@@ -420,6 +420,10 @@ async def test_timeline_in_english() -> None:
         ("DepartureDestinationDeliveryServiceFuture", "Виїде з адресного депо"),
         ("InCityRecipientPlanFuture", "Прибуде до поштомату"),
         ("InCityRecipientPlanFuture", "Прибуде до відділення"),
+        ("OnTheWayArrival", "Прибула до сортувального центру"),
+        ("OnTheWayDeparture", "Виїхала з депо"),
+        ("OnTheWayDepartureFuture", "Виїде з сортувального центру"),
+        ("OnTheWayArrival", "Прибула до нового місця"),
         ("SomethingNew", "Щось нове"),
     ]
     timeline = timeline_of(
@@ -444,6 +448,10 @@ async def test_timeline_in_english() -> None:
         "Will leave the delivery depot",
         "Will arrive at the parcel locker",
         "Will arrive at the branch",
+        "Arrived at the sorting centre",
+        "Left the depot",
+        "Will leave the sorting centre",
+        "Прибула до нового місця",
         "Щось нове",
     ]
 
