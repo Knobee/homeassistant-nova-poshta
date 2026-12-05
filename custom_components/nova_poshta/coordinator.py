@@ -863,6 +863,10 @@ def parcel_details(
         "declared_value": _amount(parcel.get("Cost")),
         "delivery_cost": _amount(parcel.get("DocumentCost")),
         "delivery_payer": parcel.get("PayerType"),
+        # Only while Nova Poshta still waits for it; paid in the app, it goes
+        "delivery_to_pay": _amount(parcel.get("DocumentCost"))
+        if parcel.get("ExpressWaybillPaymentStatus") == "NeedPayment"
+        else None,
         "cash_on_delivery": _amount(parcel.get("AfterpaymentOnGoodsCost"))
         or _amount(parcel.get("RedeliverySum")),
     }
