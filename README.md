@@ -22,7 +22,9 @@ Two more sensors count what hasn't arrived yet:
 Besides `parcels`, every sensor has a `details` attribute with one entry per parcel:
 `number`, `status`, `status_code`, `status_updated`, `description`, `sender`, `recipient`,
 `from`, `to`, `warehouse`, `created`, `expected`, `received`, `paid_storage_from`,
-`returns_on`, `declared_value`, `delivery_cost`, `delivery_payer` and `cash_on_delivery`.
+`returns_on`, `declared_value`, `delivery_cost`, `delivery_payer`, `delivery_to_pay` and
+`cash_on_delivery`. `delivery_to_pay` is the delivery cost while Nova Poshta still waits
+for you to pay it, and empty once it's paid or someone else pays.
 The two sensors above also have `next_expected`, the earliest expected delivery. Dates
 are Kyiv times with their offset, so templates can compare them with `now()`.
 

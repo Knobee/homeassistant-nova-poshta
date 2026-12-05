@@ -501,6 +501,21 @@ async def test_created_waybills(hass: HomeAssistant) -> None:
     assert details["delivery_cost"] == 90
 
 
+async def test_delivery_to_pay_only_while_unpaid() -> None:
+    """The delivery cost is due only while Nova Poshta says it needs payment."""
+    unpaid = {
+        **parcel("1", KYIV, "5", status="6"),
+        "DocumentCost": 80,
+        "ExpressWaybillPaymentStatus": "NeedPayment",
+    }
+    paid = {**unpaid, "ExpressWaybillPaymentStatus": "Paid"}
+    seller_pays = {**unpaid, "ExpressWaybillPaymentStatus": "PaymentNotAvailable"}
+
+    assert parcel_details(unpaid)["delivery_to_pay"] == 80
+    assert parcel_details(paid)["delivery_to_pay"] is None
+    assert parcel_details(seller_pays)["delivery_to_pay"] is None
+
+
 async def test_created_waybills_failure_is_empty(hass: HomeAssistant) -> None:
     """An account that can't list waybills still has its sent parcels."""
     coordinator = NovaPoshtaCoordinator({API_KEY: "test-key"}, hass)
